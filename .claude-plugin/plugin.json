@@ -1,6 +1,6 @@
 {
   "name": "recording-to-requirements",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn audio and video recordings into requirements documents where every point cites its evidence. Transcribes and translates on this machine, including Gujarati, Hindi and other Indian languages.",
   "author": {
     "name": "solankismit"

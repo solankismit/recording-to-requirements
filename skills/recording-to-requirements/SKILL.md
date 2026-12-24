@@ -26,21 +26,24 @@ Everything else becomes an open question, never a guess.
 
 ```bash
 K="${CLAUDE_SKILL_DIR}/scripts"   # this skill's scripts; if the path was not filled in, use the folder this SKILL.md is in
-RTR_HOME="${RTR_HOME:-$HOME/.cache/recording-to-requirements}"; PY="$RTR_HOME/venv/bin/python"
+SYS=python3                          # the system Python 3.10+; on Windows: python
+PY="<the PY: path that setup_env.py --check prints>"             # the skill's own Python, for everything after setup
 OUT="<session scratchpad>/rtr"                                  # WAVs, frames, transcripts; never the project
 ```
 
-Run scripts through their interpreter (`bash "$K/…"`, `"$PY" "$K/…"`). Use one output folder per video for frames.
+Every script is Python and runs the same on Windows, macOS and Linux: `"$PY" "$K/…"`. In PowerShell set `$K = "…"` and put
+`&` first: `& $PY "$K/frames.py" …`. Use one output folder per video for frames.
 
 ## Quick reference
 
 | Step | Command |
 |---|---|
-| Prerequisite | `command -v ffmpeg ffprobe` (missing: ask, then `brew install ffmpeg`, a Homebrew package; size not measured here) |
-| Installed? (read-only, never downloads) | `test -x "$PY" && echo env-ok; find "$RTR_HOME/models/indicwhisper-<code>" -name config.json 2>/dev/null` |
-| Setup (once; ask first) | `bash "$K/setup.sh"` · add `--indic hi` (gu, mr, bn, ta, te, kn, ml, pa, or, sa, ur) |
-| Probe + audio | `bash "$K/extract_audio.sh" "$OUT/wav" <file…>` (WAV is `<name>_<ext>.wav`; use the `wav=` path it prints) |
-| Run a long pass detached | `bash "$K/run_bg.sh" "$OUT/log/<pass>.log" "$PY" "$K/transcribe.py" …` (prints `PID … LOG …`) |
+| Prerequisite | `ffmpeg` and `ffprobe` (missing: ask, then `brew install ffmpeg`, `winget install Gyan.FFmpeg` or the Linux package manager; size not measured here) |
+| Installed? (read-only, never downloads) | `"$SYS" "$K/setup_env.py" --check` (prints ffmpeg, environment, `PY`, and `MODEL_DIR` per language) |
+| Setup (once; ask first) | `"$SYS" "$K/setup_env.py"` · add `--indic hi` (gu, mr, bn, ta, te, kn, ml, pa, or, sa, ur) |
+| Probe + audio | `"$PY" "$K/extract_audio.py" "$OUT/wav" <file…>` (WAV is `<name>_<ext>.wav`; use the `wav=` path it prints) |
+| Run a long pass detached | `"$PY" "$K/run_bg.py" start "$OUT/log/<pass>.log" "$PY" "$K/transcribe.py" …` |
+| Wait for it | `"$PY" "$K/run_bg.py" wait "$OUT/log/<pass>.log"` (ends when the job ends) |
 | Speech, meaning (English) | `"$PY" "$K/transcribe.py" <wav…> --out-dir "$OUT/txt" --language hi --task translate` |
 | Speech, exact words | `"$PY" "$K/transcribe.py" <wav…> --out-dir "$OUT/txt" --engine indicwhisper --model-dir <MODEL_DIR> --indic-language hindi [--ranges 2:10-3:40,…]` |
 | What the video shows | `"$PY" "$K/frames.py" sheet <video> "$OUT/frames/<name>" --every 15` (`<name>` = file name without extension; tile times in `index.txt`) |
@@ -50,16 +53,16 @@ Run scripts through their interpreter (`bash "$K/…"`, `"$PY" "$K/…"`). Use o
 
 ## Workflow
 
-1. **Inspect.** Check ffmpeg, then run `extract_audio.sh` for durations and WAVs. Ask what the recording is about
+1. **Inspect.** Check what is installed; once step 2 is done, run `extract_audio.py` for durations and WAVs. Ask what the recording is about
    and the language, unless the user said.
-2. **Set up, with consent.** Check with the read-only "Installed?" command; never use setup.sh as a check. The
-   model folder is the parent of the `config.json` that `find` prints (`MODEL_DIR`). Whisper's own weights live in
+2. **Set up, with consent.** Check with the read-only "Installed?" command; never run setup_env.py without
+   `--check` as a check. Whisper's own weights live in
    `~/.cache/whisper` and download on the first transcription. Before any download, ask once with sizes from
-   `references/models.md`: packages about 1 GB, Whisper medium 1.5 GB, IndicWhisper about 1.4 GB per language.
+   `references/models.md`: packages about 1 GB (several GB on a PC with an NVIDIA card), Whisper medium 1.5 GB, IndicWhisper about 1.4 GB per language.
    Everything stays on this machine; never send audio to a cloud service unless the user says so.
-3. **Transcribe, detached and quiet.** Start every pass with `run_bg.sh` (never as a Monitor's own command: a
+3. **Transcribe, detached and quiet.** Start every pass with `run_bg.py start` (never as a Monitor's own command: a
    watch expires after 30 minutes and kills it). Pass all videos in one call so the model loads once. Wait with a
-   Monitor whose command exits when the job does (`until grep -q "ALL DONE" LOG || ! kill -0 PID; do sleep 15; done`),
+   background command or Monitor running `run_bg.py wait`, which exits when the job does (if the watch expires, run it again),
    so you are woken once per pass, not per sentence; tell the user the progress only if they ask. If a job dies,
    run the same command again: it resumes from the transcript file. `transcribe.py` allows one model per machine
    (a lock file) and lowers the batch when memory is short; a dev server or VM using 5 GB can still slow it down.
@@ -70,7 +73,8 @@ Run scripts through their interpreter (`bash "$K/…"`, `"$PY" "$K/…"`). Use o
      the native script.
    - Time to quote, per minute of audio on the Apple GPU (measured, `references/models.md`): Whisper about 10–20 s;
      IndicWhisper about 15 s. An hour of audio: about 15 minutes for pass 1, and 15 minutes for pass 2 on everything
-     or about 4 minutes on a quarter of it. Add the first-time download.
+     or about 4 minutes on a quarter of it. Add the first-time download. With no Apple or NVIDIA GPU it runs on
+     the processor: about 2 minutes per minute of audio for Whisper medium on the one Mac measured, so say so first.
 4. **Read the frames at the transcript's moments.** Start with `sheet`, then pull full-resolution frames (`at`,
    `pair`) wherever the speaker points at something; use `scenes` to find page turns in a paper register. Read each
    document field by field: header, columns, one typical row, footer, handwritten marks. Check and show any
