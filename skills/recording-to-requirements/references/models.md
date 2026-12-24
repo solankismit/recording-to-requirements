@@ -58,4 +58,5 @@ audio off the machine: only with the user's explicit OK.
 | Live progress silent although the run is going | A pipe through `tail` or `grep` without `--line-buffered` hides it | Run the script directly under the Monitor tool, filter with `grep --line-buffered` |
 | `torch.cuda.is_available()` is False on Windows with an NVIDIA card | PyPI's Windows torch has no GPU support | `setup_env.py` picks PyTorch's own index from the driver version; override with `--torch-index` |
 | `UnicodeEncodeError` or garbled Gujarati on Windows | Files and consoles default to an old code page | Every file is opened as UTF-8 and output is switched to UTF-8 |
+| Transcript is random words in several languages | The GPU computes wrong answers without an error (seen on a virtual Mac with torch 2.16) | `transcribe.py` compares GPU and CPU on a tiny model first and falls back to the CPU, with a `NOTE` |
 | `drawtext` filter not found | Homebrew ffmpeg built without freetype | Put timestamps in file names and an index file instead |

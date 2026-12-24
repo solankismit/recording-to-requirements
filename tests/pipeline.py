@@ -14,6 +14,18 @@ import urllib.request
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1] / "skills" / "recording-to-requirements" / "scripts"
 SPEECH = "https://raw.githubusercontent.com/openai/whisper/v20250625/tests/jfk.flac"
+# Only the model is replaced here: the engine cuts the real audio and writes, then resumes from, a Hindi transcript.
+HINDI = """
+import sys, types; sys.path.insert(0, sys.argv[1])
+import torch, transcribe
+class Processor:
+    def __call__(self, *a, **k): return types.SimpleNamespace(input_features=torch.zeros(1))
+    def batch_decode(self, *a, **k): return ["\\u0907\\u0938\\u0947 \\u0910\\u0938\\u0947 \\u0932\\u093f\\u0916\\u0928\\u093e \\u0939\\u0948"]
+model = types.SimpleNamespace(generate=lambda *a, **k: None)
+transcribe.load_indic.cache = (Processor(), model, torch.float32)
+a = types.SimpleNamespace(window=15.0, overlap=3.0, ranges=None, batch=8, beams=1, max_tokens=440, indic_language="hindi")
+for _ in range(2): transcribe.run_indicwhisper(a, sys.argv[2], sys.argv[3])
+"""
 sys.stdout.reconfigure(encoding="utf-8")
 
 
@@ -49,7 +61,7 @@ def main(tmp):
     assert (tmp / "txt" / "visit one_mp4.en.transcribe.txt").read_text(encoding="utf-8") == text
     run(py, SCRIPTS / "pointers.py", tmp / "txt" / "*.txt")
 
-    # The Indian-language engine's code, with a small stand-in model; asking for Hindi makes it write Hindi letters.
+    # The Indian-language engine's code, with a small stand-in model (it answers in English, whatever it is asked for).
     model = run(py, "-c", "import huggingface_hub as h; print('MODEL', h.snapshot_download('openai/whisper-tiny', "
                           "allow_patterns=['*.json', '*.txt', '*.safetensors']))")
     model = next(line[6:] for line in model.splitlines() if line.startswith("MODEL "))
@@ -57,7 +69,9 @@ def main(tmp):
     assert "ALL DONE" in transcribe("indic", *indic)
     text = (tmp / "txt" / "visit one_mp4.hindi.txt").read_text(encoding="utf-8")
     print(text)
-    assert any("\u0900" <= c <= "\u097f" for c in text), "expected Hindi letters"
+    assert "country" in text
+    run(py, "-c", HINDI, SCRIPTS, wav, tmp / "hindi.txt")
+    assert (tmp / "hindi.txt").read_text(encoding="utf-8") == "[00:00 -> 00:11] इसे ऐसे लिखना है\n"
 
     # One model at a time: refused while another process holds the lock, allowed once that process is gone.
     holder = subprocess.Popen([py, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import transcribe; "

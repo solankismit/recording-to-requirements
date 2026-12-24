@@ -14,7 +14,7 @@ Engines
                 overlap, 440 new tokens. About 13 s per minute of audio, 5x faster than 4 beams / 25 s / 220 tokens,
                 with about 3x more text recovered.
 """
-import argparse, os, re, sys, time
+import argparse, functools, os, re, sys, time
 
 import psutil
 import truststore  # trust the system's certificates for model downloads (corporate proxies)
@@ -36,16 +36,36 @@ def secs(mmss: str) -> float:
     return int(m) * 60 + float(s)
 
 
+def gpu_error(dev: str) -> float:
+    """Largest relative difference between the GPU's and the CPU's answers from a small Whisper with random weights.
+    About 1e-6 on a working GPU, under a second. Some GPUs (seen on a virtual Mac with torch 2.16) raise no error
+    but compute nonsense, and the transcript is then fluent rubbish."""
+    from whisper.model import ModelDimensions, Whisper
+    torch.manual_seed(0)
+    model = Whisper(ModelDimensions(80, 1500, 256, 4, 2, 51865, 64, 256, 4, 2)).eval()
+    for weight in model.parameters():
+        torch.nn.init.normal_(weight, std=0.05)
+    mel, tokens = torch.randn(1, 80, 3000), torch.arange(32)[None]
+    with torch.no_grad():
+        want = model(mel, tokens)
+        got = model.to(dev)(mel.to(dev), tokens.to(dev)).cpu()
+    return ((want - got).abs().max() / want.abs().max()).item()
+
+
+@functools.cache
 def device() -> str:
-    """mps (Apple GPU), cuda (NVIDIA GPU, only if it really runs a calculation) or cpu."""
-    if torch.backends.mps.is_available():
-        return "mps"
-    if torch.cuda.is_available():
-        try:
-            (torch.ones(8, device="cuda") * 2).sum().item()
-            return "cuda"
-        except RuntimeError as e:  # e.g. a card this torch build no longer supports
-            print(f"NOTE NVIDIA GPU not usable, using the CPU: {e}", flush=True)
+    """mps (Apple GPU) or cuda (NVIDIA GPU) if there is one and it computes correctly, else cpu."""
+    dev = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
+    if dev == "cpu":
+        return dev
+    try:
+        error = gpu_error(dev)
+        if error < 0.01:  # written so that nan fails too
+            return dev
+        reason = f"its answers differ from the CPU's by {error:.0%}"
+    except RuntimeError as e:  # e.g. a card this torch build no longer supports
+        reason = str(e).splitlines()[0]
+    print(f"NOTE {dev} GPU not used, running on the CPU (slower): {reason}", flush=True)
     return "cpu"
 
 
