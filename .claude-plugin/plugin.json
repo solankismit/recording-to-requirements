@@ -2,5 +2,19 @@
   "name": "recording-to-requirements",
   "version": "1.0.0",
   "description": "Turn audio and video recordings into requirements documents where every point cites its evidence. Transcribes and translates on this machine, including Gujarati, Hindi and other Indian languages.",
-  "author": { "name": "solankismit" }
+  "author": {
+    "name": "solankismit"
+  },
+  "homepage": "https://github.com/solankismit/recording-to-requirements",
+  "repository": "https://github.com/solankismit/recording-to-requirements",
+  "license": "MIT",
+  "keywords": [
+    "requirements",
+    "transcription",
+    "translation",
+    "whisper",
+    "gujarati",
+    "hindi",
+    "video"
+  ]
 }

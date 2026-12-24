@@ -1,10 +1,32 @@
 # Recording to requirements
 
-Turns a recording (a client call, a site walkthrough, a screen recording) into a requirements document where every
-point cites its evidence: the speech, transcribed and translated on your own machine, and the video frames at the
-moments the speaker points at something. What neither settles becomes an open question, not a guess.
+**Give Claude a recording of a client call or site visit. Get back a requirements document where every point says
+where it came from.**
 
-It is a Claude Code plugin with one skill. The scripts inside also run on their own, without Claude.
+People explain what they need by talking and pointing: "make this column like that one". A transcript loses the
+pointing. This plugin transcribes the speech on your own machine, then looks at the video at the moments the speaker
+points at something. What neither settles becomes a question for the client, not a guess.
+
+- **Evidence for every requirement:** a video and time, or the document that was shown on camera.
+- **Firm or unclear, always marked:** firm means two sources agree.
+- **Gujarati, Hindi and ten other Indian languages**, including speech mixed with English, plus the languages Whisper
+  supports. Gujarati is the only Indian language model measured so far.
+- **Local transcription:** no speech service and no API key for one.
+
+## What you get
+
+An invented example, to show the form:
+
+| # | Requirement | Firm or unclear | Where |
+|---|---|---|---|
+| 1 | Every page of the order book shows the date | Firm (speech and frame) | visit.mp4 02:14 |
+| 2 | Orders are listed by delivery day | Unclear (passes disagree) | visit.mp4 03:40, question 1 |
+
+| # | Open question | Why it is open |
+|---|---|---|
+| 1 | Is the list sorted by delivery day or by order day? | The two transcription passes disagree at 03:40 |
+
+The full structure also covers how the work is done today, what is out of scope, and assumptions.
 
 ## Requirements
 
@@ -18,17 +40,15 @@ versions, so a new install may get later ones.
 
 ## Use it in Claude Code
 
-From a local copy, replacing the path with yours:
-
 ```bash
-claude plugin marketplace add /path/to/recording-to-requirements
+claude plugin marketplace add solankismit/recording-to-requirements
 ```
 
 ```bash
 claude plugin install recording-to-requirements@recording-to-requirements
 ```
 
-If the repository is on GitHub, `<owner>/recording-to-requirements` works in place of the path.
+A path to a local copy works in place of `solankismit/recording-to-requirements`.
 
 Then share a recording and ask for requirements. Claude asks before it downloads anything. If you already have a
 personal copy in `~/.claude/skills/recording-to-requirements`, remove it so that only one is active.
@@ -78,3 +98,23 @@ They need `ffmpeg` and the Python environment from `setup.sh`. They make their o
 ```bash
 ~/.cache/recording-to-requirements/venv/bin/python -m unittest discover -s tests -v
 ```
+
+## Limits
+
+- Speech models mishear names and numbers. Check the important ones with the client.
+- An audio-only recording has no picture, so "this" and "that" often stay open questions.
+- The script that finds pointing words knows English, Gujarati and Hindi. For other languages, run it on the English
+  translation.
+- There are no accuracy figures yet across different speakers and recordings.
+
+## Contributing
+
+Issues and pull requests are welcome, most of all Linux and NVIDIA GPU support, and
+results in languages other than Gujarati.
+Please do not attach real client recordings, transcripts or frames: use a staged one.
+
+## Licence and credits
+
+[MIT](LICENSE). The speech models are downloaded separately and are not part of this repository:
+[Whisper](https://github.com/openai/whisper) by OpenAI (MIT) and IndicWhisper from
+[Vistaar](https://github.com/AI4Bharat/vistaar) by AI4Bharat (MIT, stated to cover the fine-tuned models).

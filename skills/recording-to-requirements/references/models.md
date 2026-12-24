@@ -7,7 +7,7 @@
 | English or any common language | Whisper `medium`, `--task transcribe` | Whisper `large-v3` if medium is unclear |
 | Gujarati, Hindi or another Indian language, often mixed with English trade words | Whisper `medium`, `--language <code> --task translate` (gives English) | IndicWhisper for that language, native script; translate it yourself with the domain in mind |
 
-Measured on Apple Silicon (M-series, 16 GB), Python 3.14.4, torch 2.15, Gujarati shop-floor audio, one 7.5-minute and one 1.7-minute video:
+Measured on Apple Silicon (M-series, 16 GB), Python 3.14.4, torch 2.15, Gujarati speech from two short videos:
 - Whisper medium on CPU: about 2 minutes of processing per minute of audio (7.5 min took ~15 min). On the GPU
   (`mps`): about 20 seconds per minute of audio.
 - Whisper medium in Gujarati script: unusable (Hindi letters, half words, drifts into other languages).
