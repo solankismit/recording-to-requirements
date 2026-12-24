@@ -1,0 +1,14 @@
+{
+  "name": "recording-to-requirements",
+  "description": "Turn recordings into requirements documents with evidence for every point.",
+  "owner": {
+    "name": "solankismit"
+  },
+  "plugins": [
+    {
+      "name": "recording-to-requirements",
+      "source": "./",
+      "description": "Turn audio and video recordings into requirements documents, with evidence for every point."
+    }
+  ]
+}
