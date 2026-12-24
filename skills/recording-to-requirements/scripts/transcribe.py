@@ -1,6 +1,6 @@
 """Transcribe or translate 16 kHz WAVs. Loads the model once for all files, writes "[mm:ss -> mm:ss] text" lines to
 <out-dir>/<wav name>.<suffix>.txt as it goes, resumes from that file if re-run, and prints only short progress lines
-("PROGRESS ...", "DONE ...") so a watcher is not woken for every sentence. Run long jobs with run_bg.sh.
+("PROGRESS ...", "DONE ...") so a watcher is not woken for every sentence. Run long jobs with run_bg.py.
 
   $PY transcribe.py a.wav b.wav --out-dir OUT --language gu --task translate            # whisper, English meaning
   $PY transcribe.py a.wav --out-dir OUT --engine indicwhisper --model-dir DIR --indic-language gujarati \\
@@ -10,13 +10,14 @@ Engines
   whisper       openai-whisper, any language (--language omitted = auto-detect); --task translate gives English.
                 Works in 300 s blocks so a crash keeps finished blocks.
   indicwhisper  AI4Bharat fine-tune for one Indian language, native script only. Defaults measured on Gujarati
-                (references/models.md): 1 beam, fp16, batch 8 (4 or 1 when memory is short), 15 s windows with 3 s
+                (references/models.md): 1 beam, fp16 (fp32 on a CPU), batch 8 (4 or 1 when memory is short), 15 s windows with 3 s
                 overlap, 440 new tokens. About 13 s per minute of audio, 5x faster than 4 beams / 25 s / 220 tokens,
                 with about 3x more text recovered.
 """
-import argparse, atexit, os, re, subprocess, sys, time
+import argparse, os, re, sys, time
 
-import truststore  # trust the macOS keychain for model downloads (corporate proxies)
+import psutil
+import truststore  # trust the system's certificates for model downloads (corporate proxies)
 truststore.inject_into_ssl()
 
 import torch, whisper  # noqa: E402
@@ -36,48 +37,51 @@ def secs(mmss: str) -> float:
 
 
 def device() -> str:
-    return "mps" if torch.backends.mps.is_available() else "cpu"
+    """mps (Apple GPU), cuda (NVIDIA GPU, only if it really runs a calculation) or cpu."""
+    if torch.backends.mps.is_available():
+        return "mps"
+    if torch.cuda.is_available():
+        try:
+            (torch.ones(8, device="cuda") * 2).sum().item()
+            return "cuda"
+        except RuntimeError as e:  # e.g. a card this torch build no longer supports
+            print(f"NOTE NVIDIA GPU not usable, using the CPU: {e}", flush=True)
+    return "cpu"
 
 
 def free_gb() -> float:
-    """Free + inactive memory in GB (macOS vm_stat; Linux /proc/meminfo)."""
-    try:
-        out = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
-        page = int(re.search(r"page size of (\d+)", out).group(1))
-        pages = sum(int(re.search(rf"{k}:\s+(\d+)", out).group(1)) for k in ("Pages free", "Pages inactive", "Pages speculative"))
-        return pages * page / 1e9
-    except Exception:
-        try:
-            return int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read()).group(1)) / 1e6
-        except Exception:
-            return 99.0
+    """Memory in GB that a model can take: the computer's, or the NVIDIA card's if that is smaller."""
+    gb = psutil.virtual_memory().available / 1e9
+    return min(gb, torch.cuda.mem_get_info()[0] / 1e9) if device() == "cuda" else gb
 
 
-LOCK = os.path.join(os.environ.get("RTR_HOME", os.path.expanduser("~/.cache/recording-to-requirements")), "model.lock")
+LOCK = os.path.join(os.environ.get("RTR_HOME") or os.path.expanduser("~/.cache/recording-to-requirements"), "model.lock")
 
 
-def take_lock() -> bool:
-    """One model in memory per machine: a lock file holding the owner's PID. A stale lock (dead PID) is taken over.
-    (Matching process names does not work: the shell that launched the job has the script name in its command line.)"""
-    try:
-        pid = int(open(LOCK).read().strip())
-        os.kill(pid, 0)
-        if pid != os.getpid():
-            return False
-    except (FileNotFoundError, ValueError, ProcessLookupError, PermissionError):
-        pass
+def take_lock():
+    """One model in memory per machine. The system frees the lock when the process ends, however it ends.
+    Returns the open file, which must stay open, or None if another run holds it."""
     os.makedirs(os.path.dirname(LOCK), exist_ok=True)
-    with open(LOCK, "w") as fh:
-        fh.write(str(os.getpid()))
-    atexit.register(lambda: os.path.exists(LOCK) and open(LOCK).read().strip() == str(os.getpid()) and os.remove(LOCK))
-    return True
+    fh = open(LOCK, "a+")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
 
 
 def done_starts(path: str) -> set:
     """Window/block start seconds already written, for resume."""
     if not os.path.exists(path):
         return set()
-    return {int(m.group(1)) * 60 + int(m.group(2)) for m in map(LINE.match, open(path)) if m}
+    return {int(m.group(1)) * 60 + int(m.group(2)) for m in map(LINE.match, open(path, encoding="utf-8")) if m}
 
 
 def parse_ranges(spec, total):
@@ -97,13 +101,13 @@ def run_whisper(a, wav, path):
         model = run_whisper.model = whisper.load_model(a.model, device="cpu").to(device())
     audio = whisper.load_audio(wav)
     total, done = len(audio) / SR, done_starts(path)
-    with open(path, "a") as fh:
+    with open(path, "a", encoding="utf-8") as fh:
         for start in range(0, int(total), a.block):
             if start in done or any(start <= d < start + a.block for d in done):
                 continue
             piece = audio[start * SR:(start + a.block) * SR]
             # condition_on_previous_text=False stops the "so so so" / "it is fixed" loops seen on shop audio.
-            res = model.transcribe(piece, language=a.language, task=a.task, fp16=False, verbose=None,
+            res = model.transcribe(piece, language=a.language, task=a.task, fp16=device() == "cuda", verbose=None,
                                    condition_on_previous_text=False)
             for s in res["segments"]:
                 fh.write(f"[{stamp(start + s['start'])} -> {stamp(start + s['end'])}] {s['text'].strip()}\n")
@@ -117,7 +121,8 @@ def load_indic(a):
     from transformers import WhisperForConditionalGeneration, WhisperProcessor
     from transformers.utils import logging as hf_logging
     hf_logging.set_verbosity_error()
-    dtype = torch.float16 if a.dtype == "fp16" else torch.float32
+    fp16 = a.dtype == "fp16" or (a.dtype == "auto" and device() != "cpu")  # half precision is for GPUs
+    dtype = torch.float16 if fp16 else torch.float32
     proc = WhisperProcessor.from_pretrained(a.model_dir)
     # Model and inputs must share a dtype on mps (a Half/float mismatch fails in the conv layers).
     model = WhisperForConditionalGeneration.from_pretrained(a.model_dir, torch_dtype=dtype).to(device()).eval()
@@ -137,7 +142,7 @@ def run_indicwhisper(a, wav, path):
             if i // SR not in done:
                 starts.append(i)
             i += step
-    with open(path, "a") as fh:
+    with open(path, "a", encoding="utf-8") as fh:
         for b in range(0, len(starts), a.batch):
             chunk = starts[b:b + a.batch]
             feats = proc([audio[i:i + win] for i in chunk], sampling_rate=SR, return_tensors="pt").input_features.to(device(), dtype)
@@ -153,6 +158,9 @@ def run_indicwhisper(a, wav, path):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles often default to a code page without Indic letters
+    if sys.argv[1:] == ["--device"]:
+        return print(f"device: {device()}, torch {torch.__version__}")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("wavs", nargs="+")
     p.add_argument("--out-dir", required=True)
@@ -161,14 +169,14 @@ def main():
     p.add_argument("--language", default=None, help="whisper language code, e.g. gu, hi; omit to auto-detect")
     p.add_argument("--task", choices=["transcribe", "translate"], default="transcribe")
     p.add_argument("--block", type=int, default=300, help="whisper only: seconds per block written to disk")
-    p.add_argument("--model-dir", help="indicwhisper model folder (setup.sh prints MODEL_DIR)")
+    p.add_argument("--model-dir", help="indicwhisper model folder (setup_env.py --check prints MODEL_DIR)")
     p.add_argument("--indic-language", help="indicwhisper language name matching the model: gujarati, hindi, ...")
     p.add_argument("--ranges", help="indicwhisper only: stretches to decode, e.g. 0:40-1:30,4:00-5:10 (default all)")
     p.add_argument("--window", type=float, default=15.0, help="indicwhisper only: window seconds, 30 at most")
     p.add_argument("--overlap", type=float, default=3.0, help="indicwhisper only: overlap seconds between windows")
     p.add_argument("--beams", type=int, default=1, help="indicwhisper only: 1 measured 4x faster than 4, no loss seen")
     p.add_argument("--batch", type=int, default=8, help="indicwhisper only: windows per GPU call (lowered if memory is short)")
-    p.add_argument("--dtype", choices=["fp16", "fp32"], default="fp16", help="indicwhisper only")
+    p.add_argument("--dtype", choices=["auto", "fp16", "fp32"], default="auto", help="indicwhisper only: auto is fp16 on a GPU, fp32 on a CPU")
     p.add_argument("--max-tokens", type=int, default=440, help="indicwhisper only: 440 is Whisper's ceiling")
     a = p.parse_args()
 
@@ -176,8 +184,9 @@ def main():
         sys.exit("indicwhisper needs --model-dir and --indic-language (e.g. hindi)")
     if not 0 < a.window <= 30 or not 0 <= a.overlap < a.window:
         sys.exit("--window must be 1..30 s and --overlap smaller than it")
-    if not take_lock():
-        sys.exit(f"another transcribe.py holds {LOCK}; one model at a time on this machine (wait, or stop that PID)")
+    lock = take_lock()  # keep the reference: closing the file frees the lock
+    if lock is None:
+        sys.exit("another transcribe.py is running; one model at a time on this machine (wait for it, or stop it)")
     gb = free_gb()
     if gb < 1.5:
         sys.exit(f"only {gb:.1f} GB free; close something (dev servers, VMs) before loading a model")

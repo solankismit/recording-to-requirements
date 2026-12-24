@@ -30,12 +30,14 @@ The full structure also covers how the work is done today, what is out of scope,
 
 ## Requirements
 
-- macOS on Apple Silicon is what it has been used on. The scripts fall back to the CPU elsewhere, but that is not
-  tested, and NVIDIA GPUs are not used.
+- Windows, macOS or Linux. It has been used on real recordings only on a Mac with Apple Silicon; on all three systems
+  an automatic check runs the setup and a short transcription.
+- A GPU is strongly advised: Apple Silicon, or an NVIDIA card (supported, but not yet tested on a real one). Without
+  one, Whisper medium took about 2 minutes per minute of audio on the one Mac measured.
 - `ffmpeg` and Python 3.10 or later.
-- Disk: about 1 GB of Python packages, 1.5 GB for Whisper medium, and about 1.4 GB per Indian language model.
+- Disk: about 1 GB of Python packages (several GB with NVIDIA support), 1.5 GB for Whisper medium, and about 1.4 GB per Indian language model.
 
-Last run with Python 3.14.4, torch 2.15.0, openai-whisper 20250625 and transformers 5.24.1. `setup.sh` does not pin
+Last run with Python 3.14.4, torch 2.15.0, openai-whisper 20250625 and transformers 5.24.1. `setup_env.py` does not pin
 versions, so a new install may get later ones.
 
 ## Use it in Claude Code
@@ -59,22 +61,35 @@ personal copy in `~/.claude/skills/recording-to-requirements`, remove it so that
 S=skills/recording-to-requirements/scripts
 PY=~/.cache/recording-to-requirements/venv/bin/python
 
-bash $S/setup.sh                                  # once; add --indic gu for Gujarati, hi for Hindi, ...
-bash $S/extract_audio.sh out/wav visit.mp4        # prints the WAV path
+python3 $S/setup_env.py                           # once; add --indic gu for Gujarati, hi for Hindi, ...
+$PY $S/extract_audio.py out/wav visit.mp4         # prints the WAV path
 $PY $S/transcribe.py out/wav/visit_mp4.wav --out-dir out/txt --language gu --task translate
 $PY $S/pointers.py out/txt/*.txt                  # moments where the speaker says "this", "like that", ...
 $PY $S/frames.py sheet visit.mp4 out/frames/visit # contact sheets, with the time of each tile in index.txt
 $PY $S/frames.py at visit.mp4 out/frames/visit 31 105
 ```
 
+On Windows, in PowerShell, the start is different and the rest is the same with `& $PY` in place of `$PY`:
+
+```powershell
+$S = "skills/recording-to-requirements/scripts"
+$PY = "$HOME/.cache/recording-to-requirements/venv/Scripts/python.exe"
+
+winget install Gyan.FFmpeg                        # then open a new terminal
+python $S/setup_env.py
+& $PY $S/extract_audio.py out/wav visit.mp4
+```
+
+`setup_env.py --check` shows what is installed, and downloads nothing.
+
 | Script | What it does |
 |---|---|
-| `setup.sh` | Creates the Python environment; downloads an Indian language model if asked |
-| `extract_audio.sh` | Reads durations and extracts 16 kHz audio |
+| `setup_env.py` | Creates the Python environment; downloads an Indian language model if asked |
+| `extract_audio.py` | Reads durations and extracts 16 kHz audio |
 | `transcribe.py` | Whisper (any language, or translated to English) or IndicWhisper (exact words in one Indian language) |
 | `pointers.py` | Lists the moments worth looking at in the video |
 | `frames.py` | Contact sheets, full-size frames, side-by-side pairs, scene changes, colour search |
-| `run_bg.sh` | Runs a long transcription in the background; running it again resumes |
+| `run_bg.py` | Runs a long transcription in the background; running it again resumes |
 
 Set `RTR_HOME` to keep the environment and Indian language models somewhere other than
 `~/.cache/recording-to-requirements`. Whisper's own weights always go to `~/.cache/whisper`.
@@ -93,11 +108,14 @@ figures here: `.gitignore` covers the usual file types, but not text pasted into
 
 ## Tests
 
-They need `ffmpeg` and the Python environment from `setup.sh`. They make their own test video and load no speech model.
+They need `ffmpeg` and the Python environment from `setup_env.py`. They make their own test video and load no speech model.
 
 ```bash
 ~/.cache/recording-to-requirements/venv/bin/python -m unittest discover -s tests -v
 ```
+
+GitHub runs these on Windows, macOS and Linux for every pull request, and `tests/pipeline.py`, which does the real setup
+and a short transcription with the smallest models.
 
 ## Limits
 
@@ -109,8 +127,8 @@ They need `ffmpeg` and the Python environment from `setup.sh`. They make their o
 
 ## Contributing
 
-Issues and pull requests are welcome, most of all Linux and NVIDIA GPU support, and
-results in languages other than Gujarati.
+Issues and pull requests are welcome, most of all results on Windows and Linux PCs, with
+NVIDIA cards, and in languages other than Gujarati. `main` only changes through a pull request whose checks pass.
 Please do not attach real client recordings, transcripts or frames: use a staged one.
 
 ## Licence and credits

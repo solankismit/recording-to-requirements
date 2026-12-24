@@ -47,7 +47,7 @@ def cmd_sheet(a):
     n = len([f for f in os.listdir(a.out) if f.startswith("f_")])
     per = a.cols * a.cols
     ff("-i", f"{a.out}/f_%04d.jpg", "-vf", f"tile={a.cols}x{a.cols}", "-q:v", "4", f"{a.out}/sheet_%02d.jpg")
-    with open(f"{a.out}/index.txt", "w") as fh:
+    with open(f"{a.out}/index.txt", "w", encoding="utf-8") as fh:
         for i in range(n):
             fh.write(f"sheet_{i // per + 1:02d} tile {i % per + 1:2d} (row {i % per // a.cols + 1}, col {i % a.cols + 1}) = {mmss(i * a.every)}\n")
     print(f"{n} frames, {(n + per - 1) // per} sheets in {a.out}; tile times in {a.out}/index.txt")
@@ -110,7 +110,7 @@ def cmd_scenes(a):
     # for any scene score, so per-frame detection finds nothing.
     p = subprocess.run(["ffmpeg", "-v", "info", "-i", a.video, "-vf",
                         f"{every(1)},select='gt(scene,{a.threshold})',showinfo", "-f", "null", "-"],
-                       capture_output=True, text=True)
+                       capture_output=True, encoding="utf-8", errors="replace")
     for line in p.stderr.splitlines():
         if "pts_time:" in line:
             t = float(line.split("pts_time:")[1].split()[0])
@@ -118,6 +118,7 @@ def cmd_scenes(a):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sheet"); s.add_argument("video"); s.add_argument("out")

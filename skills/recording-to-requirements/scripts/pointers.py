@@ -7,6 +7,7 @@ prints every hit, then per file the clustered times in seconds, ready for `frame
 It reads text only: the frames still have to be looked at.
 """
 import argparse
+import glob
 import re
 import sys
 
@@ -50,7 +51,12 @@ def main():
     ap.add_argument("transcripts", nargs="+")
     ap.add_argument("--gap", type=int, default=6, help="merge hits closer than this many seconds")
     args = ap.parse_args()
-    for path in args.transcripts:
+    sys.stdout.reconfigure(encoding="utf-8")
+    # PowerShell and cmd pass *.txt through as it is.
+    paths = [p for t in args.transcripts for p in (sorted(glob.glob(t)) if "*" in t else [t])]
+    if not paths:
+        sys.exit("no transcripts match")
+    for path in paths:
         print(f"== {path}")
         times, lines = [], 0
         with open(path, encoding="utf-8") as handle:

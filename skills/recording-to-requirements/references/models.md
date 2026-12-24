@@ -33,7 +33,7 @@ numbers on its own: confirm them with a frame. Measured with a Next.js dev serve
 
 | Item | Size | Source |
 |---|---|---|
-| Python packages (torch, openai-whisper, transformers) | about 1 GB | PyPI |
+| Python packages (torch, openai-whisper, transformers) | about 1 GB (several GB with NVIDIA support, not measured) | PyPI; on Windows with an NVIDIA card, torch comes from `download.pytorch.org` |
 | Whisper medium | 1.5 GB | downloads on first use to `~/.cache/whisper` |
 | Whisper large-v3 | about 3 GB | same |
 | IndicWhisper, one language | about 1.4 GB zip (measured for Gujarati; other languages similar, not measured) | `indicwhisper.objectstore.e2enetworks.net/<language>_models.zip` (AI4Bharat Vistaar; no login) |
@@ -47,13 +47,15 @@ audio off the machine: only with the user's explicit OK.
 | Symptom | Cause | Fix (already in the scripts) |
 |---|---|---|
 | `CERTIFICATE_VERIFY_FAILED ... self-signed certificate in certificate chain` on model download, while `pip install` worked | Corporate proxy; pip uses the macOS keychain, Python's urllib does not | `truststore.inject_into_ssl()` before downloading. Never turn verification off. |
-| Transcription takes about 2 minutes per minute of audio, ~200% CPU | Running on CPU | Load on CPU, then `.to("mps")` |
-| `RuntimeError: Input type (float) and bias type (c10::Half)` | IndicWhisper weights are fp16 | `torch_dtype=torch.float32` |
+| Transcription takes about 2 minutes per minute of audio, ~200% CPU | Running on CPU | Load on CPU, then move to the GPU (`mps` on a Mac, `cuda` for NVIDIA); `transcribe.py --device` prints which is used |
+| `RuntimeError: Input type (float) and bias type (c10::Half)` | IndicWhisper weights are fp16 | Model and input get the same type: fp16 on a GPU, fp32 on a CPU (`--dtype auto`) |
 | IndicWhisper output starts right then breaks into single letters and digits | `no_repeat_ngram_size` / `repetition_penalty`: Indic letters are several byte-tokens, so normal words repeat n-grams | Plain beam search only |
 | A short answer is missing between two chunks | Fixed chunks cut it at the edge | 3 s overlap on 15 s windows (`--overlap`); read both chunks around the cut |
 | Lines end in `�`, text missing | Token limit: 25 s of fast Gujarati needs more than 220 tokens | 15 s windows, 440 tokens (defaults) |
 | Job makes no progress, ~3% CPU, swap near full | Batch too big for free memory (4 beams × 8 windows) | `transcribe.py` lowers the batch from free memory; close dev servers or VMs |
-| Job killed after 30 minutes, or when the session ended | It ran as a Monitor's command | `run_bg.sh` (nohup); re-run the same command to resume |
+| Job killed after 30 minutes, or when the session ended | It ran as a Monitor's command | `run_bg.py start` (detached); re-run the same command to resume |
 | No output for minutes, then a burst | Output buffering, or GPU work flushing late | `PYTHONUNBUFFERED=1`; the scripts flush every line |
 | Live progress silent although the run is going | A pipe through `tail` or `grep` without `--line-buffered` hides it | Run the script directly under the Monitor tool, filter with `grep --line-buffered` |
+| `torch.cuda.is_available()` is False on Windows with an NVIDIA card | PyPI's Windows torch has no GPU support | `setup_env.py` picks PyTorch's own index from the driver version; override with `--torch-index` |
+| `UnicodeEncodeError` or garbled Gujarati on Windows | Files and consoles default to an old code page | Every file is opened as UTF-8 and output is switched to UTF-8 |
 | `drawtext` filter not found | Homebrew ffmpeg built without freetype | Put timestamps in file names and an index file instead |
